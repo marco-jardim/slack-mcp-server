@@ -184,7 +184,7 @@ func NewMCPServer(provider *provider.ApiProvider, logger *zap.Logger, enabledToo
 
 	if shouldAddTool(ToolConversationsAddMessage, enabledTools, "SLACK_MCP_ADD_MESSAGE_TOOL") {
 		s.AddTool(mcp.NewTool(ToolConversationsAddMessage,
-			mcp.WithDescription("Add a message to a public channel, private channel, or direct message (DM, or IM) conversation by channel_id and thread_ts."),
+			mcp.WithDescription("Add a message to a public channel, private channel, or direct message (DM, or IM) conversation by channel_id and thread_ts. Markdown lists, quotes, code blocks and headings in text are converted to native Slack rich text automatically."),
 			mcp.WithTitleAnnotation("Send Message"),
 			mcp.WithDestructiveHintAnnotation(true),
 			mcp.WithString("channel_id",
@@ -199,10 +199,10 @@ func NewMCPServer(provider *provider.ApiProvider, logger *zap.Logger, enabledToo
 			),
 			mcp.WithString("content_type",
 				mcp.DefaultString("text/markdown"),
-				mcp.Description("Content type of the message. Default is 'text/markdown'. Allowed values: 'text/markdown', 'text/plain'. Ignored when blocks is provided. In both cases the text is detected as Markdown, HTML or Slack mrkdwn and converted to valid Slack mrkdwn before it is sent."),
+				mcp.Description("Content type of the message. Default is 'text/markdown'. Allowed values: 'text/markdown', 'text/plain'. Ignored when blocks is provided. In both cases the text is detected as Markdown, HTML or Slack mrkdwn and converted to valid Slack mrkdwn before it is sent. Multi-line text with lists (-, *, •, 1.), quotes (>), code fences or headings (#) is also converted to native Slack rich text (rich_text lists, quotes, preformatted blocks and bold headings), so lists render as real Slack lists."),
 			),
 			mcp.WithString("blocks",
-				mcp.Description("Raw Slack Block Kit JSON array for rich message formatting (rich_text lists, code blocks, etc.). When provided, this takes precedence over text/content_type for rendering. The text parameter becomes the notification fallback text."),
+				mcp.Description("Raw Slack Block Kit JSON array for rich message formatting (rich_text lists, code blocks, etc.). When provided, this takes precedence over text/content_type for rendering (no automatic rich text conversion happens). The text parameter becomes the notification fallback text."),
 			),
 		), conversationsHandler.ConversationsAddMessageHandler)
 	}
@@ -227,10 +227,10 @@ func NewMCPServer(provider *provider.ApiProvider, logger *zap.Logger, enabledToo
 			),
 			mcp.WithString("content_type",
 				mcp.DefaultString("text/markdown"),
-				mcp.Description("Content type of the message. Default is 'text/markdown'. Allowed values: 'text/markdown', 'text/plain'. Ignored when blocks is provided. In both cases the text is detected as Markdown, HTML or Slack mrkdwn and converted to valid Slack mrkdwn before it is sent."),
+				mcp.Description("Content type of the message. Default is 'text/markdown'. Allowed values: 'text/markdown', 'text/plain'. Ignored when blocks is provided. In both cases the text is detected as Markdown, HTML or Slack mrkdwn and converted to valid Slack mrkdwn before it is sent. Multi-line text with lists (-, *, •, 1.), quotes (>), code fences or headings (#) is also converted to native Slack rich text (rich_text lists, quotes, preformatted blocks and bold headings), so lists render as real Slack lists."),
 			),
 			mcp.WithString("blocks",
-				mcp.Description("Raw Slack Block Kit JSON array for rich message formatting (rich_text lists, code blocks, etc.). When provided, this takes precedence over text/content_type for rendering. The text parameter becomes the notification fallback text. At least one of text or blocks is required."),
+				mcp.Description("Raw Slack Block Kit JSON array for rich message formatting (rich_text lists, code blocks, etc.). When provided, this takes precedence over text/content_type for rendering (no automatic rich text conversion happens). The text parameter becomes the notification fallback text. At least one of text or blocks is required."),
 			),
 		), conversationsHandler.ConversationsUpdateMessageHandler)
 	}

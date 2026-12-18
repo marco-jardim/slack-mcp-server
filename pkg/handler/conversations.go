@@ -98,6 +98,9 @@ type addMessageParams struct {
 	text        string
 	contentType string
 	blocks      []slack.Block
+	// richBlocks is the rich_text conversion of text when the caller sent no blocks and the
+	// text has lists, quotes, code fences or headings (text.ToRichTextBlocks). Nil otherwise.
+	richBlocks []slack.Block
 }
 
 type updateMessageParams struct {
@@ -106,6 +109,7 @@ type updateMessageParams struct {
 	text        string
 	contentType string
 	blocks      []slack.Block
+	richBlocks  []slack.Block // see addMessageParams.richBlocks
 }
 
 type deleteMessageParams struct {
@@ -246,24 +250,11 @@ func (ch *ConversationsHandler) ConversationsAddMessageHandler(ctx context.Conte
 		options = append(options, slack.MsgOptionTS(params.threadTs))
 	}
 
-	if params.blocks != nil {
-		// Raw blocks provided: use them directly. If text is also provided, it
-		// serves as the notification/fallback text.
-		options = append(options, slack.MsgOptionBlocks(params.blocks...))
-		if params.text != "" {
-			options = append(options, slack.MsgOptionText(params.text, false))
-		}
-	} else {
-		switch params.contentType {
-		case "text/plain", "text/markdown":
-			// params.text was already normalised to Slack mrkdwn by
-			// text.SanitizeSlackMrkdwn when the parameters were parsed, for both
-			// content types, so it is sent as mrkdwn text without a second conversion.
-			options = append(options, slack.MsgOptionText(params.text, false))
-		default:
-			return nil, errors.New("content_type must be either 'text/plain' or 'text/markdown'")
-		}
+	contentOptions, err := buildAddMessageContentOptions(params)
+	if err != nil {
+		return nil, err
 	}
+	options = append(options, contentOptions...)
 
 	unfurlOpt := os.Getenv("SLACK_MCP_ADD_MESSAGE_UNFURLING")
 	if text.IsUnfurlingEnabled(params.text, unfurlOpt, ch.logger) {
@@ -396,6 +387,35 @@ func (ch *ConversationsHandler) deleteOwnMessage(ctx context.Context, client pro
 	return mcp.NewToolResultText(fmt.Sprintf("Successfully deleted message from channel %s (ts=%s)", respChannel, respTimestamp)), nil
 }
 
+// buildAddMessageContentOptions returns the content options of a new message. Raw blocks
+// win over text. Otherwise text with lists, quotes, code fences or headings goes out as a
+// rich_text block (so Slack renders native lists), with the mrkdwn text kept as the
+// notification fallback; any other text goes out as plain mrkdwn text.
+func buildAddMessageContentOptions(params *addMessageParams) ([]slack.MsgOption, error) {
+	switch {
+	case params.blocks != nil:
+		// Raw blocks provided: use them directly. If text is also provided, it
+		// serves as the notification/fallback text.
+		options := []slack.MsgOption{slack.MsgOptionBlocks(params.blocks...)}
+		if params.text != "" {
+			options = append(options, slack.MsgOptionText(params.text, false))
+		}
+		return options, nil
+	case params.contentType != "text/plain" && params.contentType != "text/markdown":
+		return nil, errors.New("content_type must be either 'text/plain' or 'text/markdown'")
+	case len(params.richBlocks) > 0:
+		return []slack.MsgOption{
+			slack.MsgOptionBlocks(params.richBlocks...),
+			slack.MsgOptionText(params.text, false),
+		}, nil
+	default:
+		// params.text was already normalised to Slack mrkdwn by text.SanitizeSlackMrkdwn
+		// when the parameters were parsed, for both content types, so it is sent as
+		// mrkdwn text without a second conversion.
+		return []slack.MsgOption{slack.MsgOptionText(params.text, false)}, nil
+	}
+}
+
 // buildUpdateMessageOptions mirrors the content handling of conversations_add_message:
 // raw blocks take precedence over text/content_type, and text (either content type, already
 // normalised to Slack mrkdwn when the parameters were parsed) is sent as mrkdwn text.
@@ -414,7 +434,15 @@ func (ch *ConversationsHandler) buildUpdateMessageOptions(params *updateMessageP
 
 	switch params.contentType {
 	case "text/plain", "text/markdown":
-		options = append(options, mrkdwnTextUpdateOptions(params.text)...)
+		if len(params.richBlocks) > 0 {
+			// Structured text: send the rich_text block, with the mrkdwn text as fallback.
+			options = append(options,
+				slack.MsgOptionBlocks(params.richBlocks...),
+				slack.MsgOptionText(params.text, false),
+			)
+		} else {
+			options = append(options, mrkdwnTextUpdateOptions(params.text)...)
+		}
 	default:
 		return nil, errors.New("content_type must be either 'text/plain' or 'text/markdown'")
 	}
@@ -2058,6 +2086,7 @@ func (ch *ConversationsHandler) parseParamsToolAddMessage(ctx context.Context, r
 		text:        text.SanitizeSlackMrkdwn(msgText),
 		contentType: contentType,
 		blocks:      blocks,
+		richBlocks:  richBlocksFor(msgText, blocks),
 	}, nil
 }
 
@@ -2092,7 +2121,17 @@ func (ch *ConversationsHandler) parseParamsToolUpdateMessage(ctx context.Context
 		text:        text.SanitizeSlackMrkdwn(msgText),
 		contentType: contentType,
 		blocks:      blocks,
+		richBlocks:  richBlocksFor(msgText, blocks),
 	}, nil
+}
+
+// richBlocksFor converts structured text to rich_text blocks. Caller-supplied blocks always
+// win, so it returns nil when there are any.
+func richBlocksFor(msgText string, blocks []slack.Block) []slack.Block {
+	if blocks != nil {
+		return nil
+	}
+	return text.ToRichTextBlocks(msgText)
 }
 
 func (ch *ConversationsHandler) parseParamsToolDeleteMessage(ctx context.Context, request mcp.CallToolRequest) (*deleteMessageParams, error) {
